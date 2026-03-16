@@ -1,36 +1,42 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import DashboardSidebar from "@/components/dashboard/DashboardSidebar";
 import DashboardTopbar from "@/components/dashboard/DashboardTopbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogDescription,
 } from "@/components/ui/dialog";
 import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from "@/components/ui/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Plus, Pencil, Trash2, Package, Search } from "lucide-react";
+import { Plus, Package } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import axios from "axios";
+
+const BACKEND_URL = "https://cipher-quant.com/api";
+const username = "sarah";
 
 interface Product {
   id: string;
+  slug: string;
   name: string;
-  sku: string;
   category: string;
   price: number;
   stock: number;
+  imageUrl?: string;
   status: "In Stock" | "Low Stock" | "Out of Stock";
 }
-
-const initialProducts: Product[] = [
-  { id: "1", name: "Wireless Headphones", sku: "WH-1001", category: "Electronics", price: 59.99, stock: 142, status: "In Stock" },
-  { id: "2", name: "Leather Backpack", sku: "LB-2034", category: "Accessories", price: 89.99, stock: 8, status: "Low Stock" },
-  { id: "3", name: "Running Shoes", sku: "RS-3021", category: "Footwear", price: 124.99, stock: 56, status: "In Stock" },
-  { id: "4", name: "Smart Watch", sku: "SW-4010", category: "Electronics", price: 199.99, stock: 0, status: "Out of Stock" },
-  { id: "5", name: "Yoga Mat", sku: "YM-5005", category: "Fitness", price: 34.99, stock: 210, status: "In Stock" },
-];
 
 const getStatus = (stock: number): Product["status"] => {
   if (stock === 0) return "Out of Stock";
@@ -39,73 +45,181 @@ const getStatus = (stock: number): Product["status"] => {
 };
 
 const statusStyles: Record<Product["status"], string> = {
-  "In Stock": "bg-[hsl(var(--success)/0.1)] text-[hsl(var(--success))]",
-  "Low Stock": "bg-[hsl(var(--warning)/0.1)] text-[hsl(var(--warning))]",
-  "Out of Stock": "bg-destructive/10 text-destructive",
+  "In Stock": "bg-green-100 text-green-700",
+  "Low Stock": "bg-yellow-100 text-yellow-700",
+  "Out of Stock": "bg-red-100 text-red-700",
 };
 
 const Inventory = () => {
-  const [products, setProducts] = useState<Product[]>(initialProducts);
-  const [search, setSearch] = useState("");
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: "", sku: "", category: "", price: "", stock: "" });
   const { toast } = useToast();
 
-  const filtered = products.filter((p) =>
-    p.name.toLowerCase().includes(search.toLowerCase()) ||
-    p.sku.toLowerCase().includes(search.toLowerCase()) ||
-    p.category.toLowerCase().includes(search.toLowerCase())
-  );
+  const [products, setProducts] = useState<Product[]>([]);
+  const [search, setSearch] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [viewDialog, setViewDialog] = useState(false);
+  const [editMode, setEditMode] = useState(false);
 
-  const openAdd = () => {
-    setEditingProduct(null);
-    setForm({ name: "", sku: "", category: "", price: "", stock: "" });
-    setDialogOpen(true);
-  };
+  const [selectedProduct, setSelectedProduct] = useState<any>(null);
 
-  const openEdit = (p: Product) => {
-    setEditingProduct(p);
-    setForm({ name: p.name, sku: p.sku, category: p.category, price: String(p.price), stock: String(p.stock) });
-    setDialogOpen(true);
-  };
+  const [form, setForm] = useState<any>({
+    name: "",
+    description: "",
+    price: "",
+    compareAtPrice: "",
+    currency: "INR",
+    imageUrl: "",
+    images: "",
+    category: "",
+    stockCount: "",
+    isFeatured: false,
+    tags: "",
+    slug: "",
+  });
 
-  const handleSave = () => {
-    if (!form.name || !form.sku || !form.category || !form.price || !form.stock) {
-      toast({ title: "Missing fields", description: "Please fill all fields.", variant: "destructive" });
-      return;
-    }
-    const stock = Number(form.stock);
-    const price = Number(form.price);
-    if (editingProduct) {
-      setProducts((prev) =>
-        prev.map((p) => p.id === editingProduct.id
-          ? { ...p, name: form.name, sku: form.sku, category: form.category, price, stock, status: getStatus(stock) }
-          : p
-        )
+  /* ---------------- FETCH ALL PRODUCTS ---------------- */
+
+  const fetchAllProducts = async () => {
+    try {
+      const res = await axios.get(
+        `${BACKEND_URL}/v1/stores/${username}/products`,
+        {
+          params: {
+            page: 1,
+            pageSize: 12,
+            category: "rings",
+          },
+        }
       );
-      toast({ title: "Product updated" });
-    } else {
-      const newProduct: Product = {
-        id: Date.now().toString(),
-        name: form.name, sku: form.sku, category: form.category, price, stock, status: getStatus(stock),
-      };
-      setProducts((prev) => [newProduct, ...prev]);
-      toast({ title: "Product added" });
+
+      const formatted = res.data.products.map((p: any) => ({
+        id: p.id,
+        slug: p.slug,
+        name: p.name,
+        category: p.category,
+        price: p.price,
+        stock: p.stockCount,
+        imageUrl: p.imageUrl,
+        status: getStatus(p.stockCount),
+      }));
+
+      setProducts(formatted);
+    } catch (err) {
+      console.error("Fetch products error:", err);
     }
-    setDialogOpen(false);
   };
 
-  const confirmDelete = () => {
-    if (deletingId) {
-      setProducts((prev) => prev.filter((p) => p.id !== deletingId));
-      toast({ title: "Product deleted" });
-      setDeleteDialogOpen(false);
-      setDeletingId(null);
+  useEffect(() => {
+    fetchAllProducts();
+  }, []);
+
+  /* ---------------- GET PRODUCT BY SLUG ---------------- */
+
+  const fetchProductBySlug = async (slug: string) => {
+    try {
+      const res = await axios.get(
+        `${BACKEND_URL}/v1/stores/${username}/products/${slug}`
+      );
+
+      const p = res.data;
+
+      setSelectedProduct(p);
+
+      setForm({
+        name: p.name,
+        description: p.description,
+        price: p.price,
+        compareAtPrice: p.compareAtPrice,
+        currency: p.currency,
+        imageUrl: p.imageUrl,
+        images: p.images?.join(","),
+        category: p.category,
+        stockCount: p.stockCount,
+        isFeatured: p.isFeatured,
+        tags: p.tags?.join(","),
+        slug: p.slug,
+      });
+    } catch (err) {
+      console.error(err);
     }
   };
+
+  /* ---------------- CREATE PRODUCT ---------------- */
+
+  const handleCreate = async () => {
+    try {
+      const payload = {
+        ...form,
+        price: Number(form.price),
+        compareAtPrice: Number(form.compareAtPrice),
+        stockCount: Number(form.stockCount),
+        inStock: Number(form.stockCount) > 0,
+        images: form.images ? form.images.split(",") : [],
+        tags: form.tags ? form.tags.split(",") : [],
+      };
+
+      await axios.post(
+        `${BACKEND_URL}/v1/stores/${username}/products`,
+        payload
+      );
+
+      toast({ title: "Product created" });
+
+      setDialogOpen(false);
+      fetchAllProducts();
+    } catch (err) {
+      toast({ title: "Create failed", variant: "destructive" });
+    }
+  };
+
+  /* ---------------- UPDATE PRODUCT ---------------- */
+
+  const handleUpdate = async () => {
+    try {
+      const payload = {
+        ...form,
+        price: Number(form.price),
+        compareAtPrice: Number(form.compareAtPrice),
+        stockCount: Number(form.stockCount),
+        inStock: Number(form.stockCount) > 0,
+        images: form.images ? form.images.split(",") : [],
+        tags: form.tags ? form.tags.split(",") : [],
+      };
+
+      await axios.put(
+        `${BACKEND_URL}/v1/stores/${username}/products/${form.slug}`,
+        payload
+      );
+
+      toast({ title: "Product updated" });
+
+      setDialogOpen(false);
+      fetchAllProducts();
+    } catch (err) {
+      toast({ title: "Update failed", variant: "destructive" });
+    }
+  };
+
+  /* ---------------- DELETE PRODUCT ---------------- */
+
+  const deleteProduct = async (slug: string) => {
+    try {
+      await axios.delete(
+        `${BACKEND_URL}/v1/stores/${username}/products/${slug}`
+      );
+
+      toast({ title: "Product deleted" });
+
+      fetchAllProducts();
+    } catch (err) {
+      toast({ title: "Delete failed", variant: "destructive" });
+    }
+  };
+
+  /* ---------------- FILTER ---------------- */
+
+  const filtered = products.filter((p) =>
+    p.name.toLowerCase().includes(search.toLowerCase())
+  );
 
   const totalStock = products.reduce((s, p) => s + p.stock, 0);
   const lowStock = products.filter((p) => p.status === "Low Stock").length;
@@ -116,158 +230,268 @@ const Inventory = () => {
       <div className="hidden lg:block">
         <DashboardSidebar />
       </div>
+
       <div className="flex-1 flex flex-col min-w-0">
         <DashboardTopbar />
+
         <main className="flex-1 p-6 overflow-auto">
-          {/* Summary cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-            {[
-              { label: "Total Products", value: products.length, icon: Package, color: "text-primary" },
-              { label: "Total Stock", value: totalStock, icon: Package, color: "text-[hsl(var(--success))]" },
-              { label: "Low Stock", value: lowStock, icon: Package, color: "text-[hsl(var(--warning))]" },
-              { label: "Out of Stock", value: outOfStock, icon: Package, color: "text-destructive" },
-            ].map((s) => (
-              <Card key={s.label}>
-                <CardContent className="p-5 flex items-center gap-4">
-                  <div className={`w-11 h-11 rounded-xl flex items-center justify-center bg-muted ${s.color}`}>
-                    <s.icon className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">{s.label}</p>
-                    <p className="text-xl font-bold text-foreground">{s.value}</p>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+
+          {/* STATS */}
+          <div className="grid grid-cols-4 gap-4 mb-6">
+            <Card>
+              <CardContent className="p-5 flex gap-4">
+                <Package />
+                <div>
+                  <p>Total Products</p>
+                  <p className="font-bold">{products.length}</p>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent className="p-5 flex gap-4">
+                <Package />
+                <div>
+                  <p>Total Stock</p>
+                  <p className="font-bold">{totalStock}</p>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent className="p-5 flex gap-4">
+                <Package />
+                <div>
+                  <p>Low Stock</p>
+                  <p className="font-bold">{lowStock}</p>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent className="p-5 flex gap-4">
+                <Package />
+                <div>
+                  <p>Out of Stock</p>
+                  <p className="font-bold">{outOfStock}</p>
+                </div>
+              </CardContent>
+            </Card>
           </div>
 
-          {/* Table card */}
+          {/* TABLE */}
           <Card>
-            <CardHeader className="flex-row items-center justify-between space-y-0 pb-4">
-              <CardTitle className="text-lg font-semibold">Products</CardTitle>
-              <div className="flex items-center gap-3">
-                <div className="relative">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    placeholder="Search products..."
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="pl-9 w-[200px] h-9"
-                  />
-                </div>
-                <Button onClick={openAdd} size="sm" className="gap-1.5">
-                  <Plus className="w-4 h-4" /> Add Product
+            <CardHeader className="flex-row items-center justify-between">
+              <CardTitle>Products</CardTitle>
+
+              <div className="flex gap-3">
+                <Input
+                  placeholder="Search..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+
+                <Button
+                  onClick={() => {
+                    setEditMode(false);
+                    setDialogOpen(true);
+                  }}
+                >
+                  <Plus className="w-4 h-4 mr-2" />
+                  Add Product
                 </Button>
               </div>
             </CardHeader>
-            <CardContent className="p-0">
+
+            <CardContent>
               <Table>
+
                 <TableHeader>
                   <TableRow>
                     <TableHead>Product</TableHead>
-                    <TableHead>SKU</TableHead>
                     <TableHead>Category</TableHead>
-                    <TableHead className="text-right">Price</TableHead>
-                    <TableHead className="text-right">Stock</TableHead>
+                    <TableHead>Price</TableHead>
+                    <TableHead>Stock</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead>Actions</TableHead>
                   </TableRow>
                 </TableHeader>
+
                 <TableBody>
-                  {filtered.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                        No products found.
+                  {filtered.map((p) => (
+                    <TableRow key={p.id}>
+
+                      <TableCell className="flex items-center gap-3">
+                        {p.imageUrl && (
+                          <img
+                            src={`https://cipher-quant.com/${p.imageUrl}`}
+                            className="w-10 h-10 rounded object-cover"
+                          />
+                        )}
+                        {p.name}
                       </TableCell>
+
+                      <TableCell>{p.category}</TableCell>
+
+                      <TableCell>₹{p.price}</TableCell>
+
+                      <TableCell>{p.stock}</TableCell>
+
+                      <TableCell>
+                        <span
+                          className={`px-2 py-1 rounded text-xs ${statusStyles[p.status]}`}
+                        >
+                          {p.status}
+                        </span>
+                      </TableCell>
+
+                      <TableCell className="flex gap-2">
+
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            fetchProductBySlug(p.slug);
+                            setViewDialog(true);
+                          }}
+                        >
+                          View
+                        </Button>
+
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            fetchProductBySlug(p.slug);
+                            setEditMode(true);
+                            setDialogOpen(true);
+                          }}
+                        >
+                          Edit
+                        </Button>
+
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() => deleteProduct(p.slug)}
+                        >
+                          Delete
+                        </Button>
+
+                      </TableCell>
+
                     </TableRow>
-                  ) : (
-                    filtered.map((p) => (
-                      <TableRow key={p.id}>
-                        <TableCell className="font-medium text-foreground">{p.name}</TableCell>
-                        <TableCell className="text-muted-foreground">{p.sku}</TableCell>
-                        <TableCell className="text-muted-foreground">{p.category}</TableCell>
-                        <TableCell className="text-right text-foreground">${p.price.toFixed(2)}</TableCell>
-                        <TableCell className="text-right text-foreground">{p.stock}</TableCell>
-                        <TableCell>
-                          <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${statusStyles[p.status]}`}>
-                            {p.status}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <button onClick={() => openEdit(p)} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-primary">
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button onClick={() => { setDeletingId(p.id); setDeleteDialogOpen(true); }} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-destructive">
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
+                  ))}
                 </TableBody>
+
               </Table>
             </CardContent>
           </Card>
         </main>
       </div>
 
-      {/* Add/Edit Dialog */}
+      {/* CREATE / EDIT MODAL */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>
+
           <DialogHeader>
-            <DialogTitle>{editingProduct ? "Edit Product" : "Add Product"}</DialogTitle>
+            <DialogTitle>
+              {editMode ? "Edit Product" : "Add Product"}
+            </DialogTitle>
             <DialogDescription>
-              {editingProduct ? "Update the product details below." : "Fill in the details to add a new product."}
+              Fill product details
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 py-2">
-            {[
-              { key: "name", label: "Product Name", placeholder: "e.g. Wireless Headphones" },
-              { key: "sku", label: "SKU", placeholder: "e.g. WH-1001" },
-              { key: "category", label: "Category", placeholder: "e.g. Electronics" },
-            ].map((f) => (
-              <div key={f.key} className="space-y-1.5">
-                <Label>{f.label}</Label>
-                <Input
-                  placeholder={f.placeholder}
-                  value={form[f.key as keyof typeof form]}
-                  onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
-                />
-              </div>
-            ))}
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label>Price ($)</Label>
-                <Input type="number" min="0" step="0.01" placeholder="0.00" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Stock</Label>
-                <Input type="number" min="0" placeholder="0" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} />
-              </div>
-            </div>
+
+          <div className="grid gap-3">
+
+            <Input
+              placeholder="Name"
+              value={form.name}
+              onChange={(e) =>
+                setForm({ ...form, name: e.target.value })
+              }
+            />
+
+            <Input
+              placeholder="Price"
+              value={form.price}
+              onChange={(e) =>
+                setForm({ ...form, price: e.target.value })
+              }
+            />
+
+            <Input
+              placeholder="Stock"
+              value={form.stockCount}
+              onChange={(e) =>
+                setForm({ ...form, stockCount: e.target.value })
+              }
+            />
+
+            <Input
+              placeholder="Category"
+              value={form.category}
+              onChange={(e) =>
+                setForm({ ...form, category: e.target.value })
+              }
+            />
+
+            <Input
+              placeholder="Image URL"
+              value={form.imageUrl}
+              onChange={(e) =>
+                setForm({ ...form, imageUrl: e.target.value })
+              }
+            />
+
           </div>
+
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleSave}>{editingProduct ? "Update" : "Add"}</Button>
+
+            <Button
+              variant="outline"
+              onClick={() => setDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+
+            <Button onClick={editMode ? handleUpdate : handleCreate}>
+              {editMode ? "Update" : "Create"}
+            </Button>
+
           </DialogFooter>
+
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation */}
-      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+      {/* VIEW PRODUCT */}
+      <Dialog open={viewDialog} onOpenChange={setViewDialog}>
         <DialogContent>
+
           <DialogHeader>
-            <DialogTitle>Delete Product</DialogTitle>
-            <DialogDescription>Are you sure you want to delete this product? This action cannot be undone.</DialogDescription>
+            <DialogTitle>Product Details</DialogTitle>
           </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={confirmDelete}>Delete</Button>
-          </DialogFooter>
+
+          {selectedProduct && (
+            <div className="space-y-3">
+
+              <img
+                src={`https://cipher-quant.com/${selectedProduct.imageUrl}`}
+                className="w-full h-48 object-cover rounded"
+              />
+
+              <p><b>Name:</b> {selectedProduct.name}</p>
+              <p><b>Price:</b> ₹{selectedProduct.price}</p>
+              <p><b>Category:</b> {selectedProduct.category}</p>
+              <p><b>Stock:</b> {selectedProduct.stockCount}</p>
+              <p><b>Description:</b> {selectedProduct.description}</p>
+
+            </div>
+          )}
+
         </DialogContent>
       </Dialog>
+
     </div>
   );
 };
